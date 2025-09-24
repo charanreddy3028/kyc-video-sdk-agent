@@ -31,9 +31,16 @@ export const MeetingView: React.FC<MeetingViewProps> = ({ setMeetingId }) => {
   } = useMeeting();
   const { token, aiJoined, setAiJoined } = useMeetingStore();
 
+  const API_BASE =
+  import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000";
+
+  // MeetingView.tsx (temporary)
+  // console.log('API_BASE =', API_BASE);
+
+
   const inviteAI = async () => {
     try {
-      const response = await fetch("http://localhost:8000/join-player", {
+      const response = await fetch(`${API_BASE}/join-player`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ meeting_id: meetingId, token }),
@@ -45,6 +52,29 @@ export const MeetingView: React.FC<MeetingViewProps> = ({ setMeetingId }) => {
       console.error("Error inviting AI:", error);
     }
   };
+  // const inviteAI = async () => {
+  // try {
+  //   if (!meetingId || !token) {
+  //     throw new Error(`Missing meetingId/token. meetingId=${meetingId} token=${token?.slice(0,8)}...`);
+  //   }
+
+  //   const res = await fetch(`${API_BASE}/join-player`, {
+  //         method: "POST",
+  //         headers: { "Content-Type": "application/json" },
+  //         body: JSON.stringify({ meeting_id: meetingId, token }),
+  //       });
+
+  //       if (!res.ok) {
+  //         const text = await res.text().catch(() => "");
+  //         throw new Error(`HTTP ${res.status} ${text}`);
+  //       }
+
+  //       setAiJoined(true);
+  //     } catch (err) {
+  //       console.error("Error inviting AI:", { API_BASE, meetingId, tokenPrefix: token?.slice(0,8), err });
+  //       alert(`Invite failed: ${String(err)}`); // temp UX to see it instantly
+  //     }
+  // };
 
   const participantIds = Array.from(participants.keys());
 

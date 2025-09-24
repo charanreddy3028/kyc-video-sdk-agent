@@ -8,6 +8,7 @@ from rtc.videosdk.participant_handler import ParticipantHandler  # Event handler
 from agent.audio_stream_track import CustomAudioStreamTrack  # Custom audio track for the AI agent
 from intelligence.openai.openai_intelligence import OpenAIIntelligence  # OpenAI integration
 from utils.struct.openai import InputAudioTranscription  # Structure for audio transcription
+from utils.struct.openai import InputAudioBufferCommit
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -102,6 +103,10 @@ class AIAgent:
             api_key=openai_api_key,
             base_url="api.openai.com",  # API endpoint
             input_audio_transcription=InputAudioTranscription(model="whisper-1"),  # Whisper model for transcription
+            # output_audio_config=OutputAudioConfig(   # 🔥 ADD THIS BLOCK
+            #     model="gpt-4o-mini-tts",
+            #     voice="verse"
+            # ),
             tools=[screen_tool],  # Tools available to the AI
             audio_track=self.audio_track,  # Audio track for output
             handle_function_call=self.handle_function_call,  # Handler for tool calls
@@ -178,9 +183,14 @@ class AIAgent:
                     .astype(np.int16)
                     .tobytes()
                 )
-                
+                print(f"[DEBUG] Sending PCM frame of {len(pcm_frame)} bytes to OpenAI")
                 # Send to OpenAI for processing
                 await self.intelligence.send_audio_data(pcm_frame)
+
+                if len(pcm_frame) >= 4800 * 2:  # 2 bytes per sample (16-bit PCM)
+                    
+                    await self.intelligence.send_request(InputAudioBufferCommit())
+                    print("✅ Audio buffer committed")
 
             except Exception as e:
                 print("Audio processing error:", e)
@@ -290,10 +300,14 @@ class AIAgent:
             """
             print(f"stream kind : {stream.kind}")
             if stream.kind == "audio":
-                # Start processing audio
-                self.audio_listener_tasks[stream.id] = self.loop.create_task(
-                    self.add_audio_listener(stream, peer_name)
+                audio_task = self.audio_listener_tasks.get(stream.id)
+                if audio_task is not None:
+                    audio_task.cancel()
+                # ✅ commit using the dataclass
+                self.loop.create_task(
+                    self.intelligence.send_request(InputAudioBufferCommit())
                 )
+
             elif stream.kind == "share":
                 # Start processing screen share
                 self.screenshare_listener_tasks[stream.id] = self.loop.create_task(
@@ -316,6 +330,9 @@ class AIAgent:
                 audio_task = self.audio_listener_tasks[stream.id]
                 if audio_task is not None:
                     audio_task.cancel()
+                self.loop.create_task(
+                self.intelligence.send_request({"type": "input_audio_buffer.commit"})
+                )   
             elif stream.kind == "share":
                 print("Participant screenshare disabled", peer_name)
                 screenshare_task = self.screenshare_listener_tasks.get(stream.id)
@@ -366,3 +383,13 @@ class AIAgent:
         
         # Leave the meeting
         self.leave()
+
+    async def test_speak(self):
+        sr = 24000
+        duration = 2
+        freq = 440
+        samples = (
+            np.sin(2 * np.pi * freq * np.arange(sr * duration) / sr) * 32767
+        ).astype(np.int16).tobytes()
+        await self.audio_track.add_new_bytes([samples])
+        print("✅ Test audio sent")

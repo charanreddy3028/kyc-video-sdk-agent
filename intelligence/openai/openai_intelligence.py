@@ -22,12 +22,15 @@ from utils.struct.openai import (
     to_json,
 )
 import json
+from dataclasses import is_dataclass, asdict
 
 from asyncio.log import logger
 from asyncio import AbstractEventLoop
 import aiohttp
 import asyncio
 from agent.audio_stream_track import CustomAudioStreamTrack
+from utils.struct.openai import InputAudioBufferCommit, InputAudioBufferAppend
+
 
 class OpenAIIntelligence:
     """
@@ -103,6 +106,7 @@ class OpenAIIntelligence:
         self.ws = None  # WebSocket connection will be set later
         self.audio_track = audio_track
         
+        
         # Create HTTP session for API requests
         self._http_session = aiohttp.ClientSession(loop=self.loop)
         
@@ -112,6 +116,7 @@ class OpenAIIntelligence:
             instructions=self.instructions,
             input_audio_format=AudioFormats.PCM16,  # 16-bit PCM audio format
             output_audio_format=AudioFormats.PCM16,
+            # output_audio_config=self.output_audio_config, 
             temperature=self.temperature,
             voice=self.voice,
             tool_choice="auto",  # Let the model decide when to use tools
@@ -135,7 +140,7 @@ class OpenAIIntelligence:
         """
         # URL for real-time API connection
         # url = f"wss://api.openai.com/v1/realtime?model=gpt-4o-realtime-preview-2024-12-17"
-        url = f"wss://api.openai.com/v1/realtime?model=gpt-4o-realtime-preview"
+        url = f"wss://api.openai.com/v1/realtime/sessions"
         
         logger.info("Establishing OpenAI WS connection... ")
         
@@ -170,6 +175,25 @@ class OpenAIIntelligence:
         # Wait for message handling task to complete (should run indefinitely)
         await self.receive_message_task
         
+    
+    # async def update_session_instructions(self, new_instructions: str):
+    #     """
+    #     Dynamically update the system instructions (the system prompt) 
+    #     for the AI assistant.
+        
+    #     Args:
+    #         new_instructions: New system instructions to use
+    #     """
+    #     if self.ws is None:
+    #         # If not connected yet, store instructions to apply after connection
+    #         self.pending_instructions = new_instructions
+    #         return
+        
+    #     # Update the stored session parameters
+    #     self.session_update_params.instructions = new_instructions
+    #     # Send the update to the API
+    #     await self.update_session(self.session_update_params)
+
     async def update_session_instructions(self, new_instructions: str):
         """
         Dynamically update the system instructions (the system prompt) 
@@ -178,14 +202,15 @@ class OpenAIIntelligence:
         Args:
             new_instructions: New system instructions to use
         """
+        # Always update the session parameters so they are ready for when the connection is established.
+        self.session_update_params.instructions = new_instructions
+
         if self.ws is None:
             # If not connected yet, store instructions to apply after connection
             self.pending_instructions = new_instructions
-            return
+            return # <-- Make sure to return here!
         
-        # Update the stored session parameters
-        self.session_update_params.instructions = new_instructions
-        # Send the update to the API
+        # If already connected, send the update to the API immediately.
         await self.update_session(self.session_update_params)
 
     async def update_session(self, session: SessionUpdateParams):
@@ -211,6 +236,8 @@ class OpenAIIntelligence:
         Args:
             request: The request to send
         """
+        await self.connected_event.wait()
+        
         request_json = to_json(request)
         await self.ws.send_str(request_json)
         
@@ -226,10 +253,15 @@ class OpenAIIntelligence:
         
         # Convert binary audio data to base64 for transmission
         base64_audio_data = base64.b64encode(audio_data).decode("utf-8")
+        print(f"[DEBUG] Appending {len(audio_data)} bytes to audio buffer")
         
         # Create and send audio buffer append message
         message = InputAudioBufferAppend(audio=base64_audio_data)
         await self.send_request(message)
+        # await self.send_request({"type": "input_audio_buffer.commit"})
+
+        if len(audio_data) > 4800:  # ~100ms at 48kHz mono 16-bit
+            await self.send_request(InputAudioBufferCommit())
 
     async def receive_message_handler(self):
         """
@@ -372,6 +404,21 @@ class OpenAIIntelligence:
                 logger.info(f"Server Message: {message['type']}")
                 logger.info("Clearing audio queue")
                 self.clear_audio_queue()
+
+            case EventType.INPUT_AUDIO_BUFFER_SPEECH_STOPPED:
+                # User stopped speaking → commit audio buffer
+                logger.info(f"Server Message: {message['type']}")
+                logger.info("Speech stopped → committing buffer")
+                self.loop.create_task(
+                    self.send_request(InputAudioBufferCommit())
+                )
+
+            # case EventType.INPUT_AUDIO_BUFFER_SPEECH_FINISHED:
+            #     logger.info(f"Server Message: {message['type']}")
+            #     # ✅ This is the missing piece
+            #     self.loop.create_task(
+            #         self.send_request({"type": "input_audio_buffer.commit"})
+            #     )
 
         
             case EventType.ERROR:

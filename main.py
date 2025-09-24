@@ -7,10 +7,16 @@ import asyncio
 port = 8000
 app = FastAPI()
 
+origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    # allow_origins=origins,
+    allow_origin_regex=r"^http://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_credentials=True,   # ok with explicit origins
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -45,10 +51,12 @@ async def test():
 # join ai agent
 @app.post("/join-player")
 async def join_player(req: MeetingReqConfig, bg_tasks: BackgroundTasks):
+    print(f"/join-player meeting_id={req.meeting_id!r} token_prefix={req.token[:12] if req.token else None}")
     bg_tasks.add_task(server_operations, req)
     return {"message": "AI agent joined"}
+
 
 # runnning the server on port : 8000
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="127.0.0.1", port=8000)
+    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
