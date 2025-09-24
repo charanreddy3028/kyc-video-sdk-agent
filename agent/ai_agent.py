@@ -83,7 +83,7 @@ class AIAgent:
         # Initialize Gemini vision model for screen analysis
         if gemini_api_key:
             genai.configure(api_key=gemini_api_key)
-            self.vision_model = genai.GenerativeModel('gemini-1.5-flash')
+            self.vision_model = genai.GenerativeModel('gemini-2.5-flash')
         else:
             self.vision_model = None
             print("GEMINI_API_KEY not set. Screen share analysis will be disabled.")
